@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Constants
-const API_URL = 'http://127.0.0.1:8000/home'; // Main local data source
+const API_URL = process.env.API_URL || 'http://185.67.20.32:8000/home';
 const BASE_URL = 'https://sakuraflix.org';
 
 // Static Routes to always include
