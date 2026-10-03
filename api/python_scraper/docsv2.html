@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Docs V2 - Anime Preview</title>
+    <style>
+        :root {
+            --bg-color: #0f172a;
+            --surface-color: #1e293b;
+            --text-color: #e2e8f0;
+            --accent-color: #3b82f6;
+            --accent-hover: #2563eb;
+        }
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .container {
+            width: 100%;
+            max-width: 1200px;
+        }
+        header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+        input[type="text"] {
+            padding: 10px 15px;
+            border-radius: 8px;
+            border: 1px solid #334155;
+            background: var(--surface-color);
+            color: white;
+            width: 300px;
+        }
+        button {
+            padding: 10px 20px;
+            border-radius: 8px;
+            border: none;
+            background: var(--accent-color);
+            color: white;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.2s;
+        }
+        button:hover { background: var(--accent-hover); }
+        
+        .toggle-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: var(--surface-color);
+            padding: 5px 15px;
+            border-radius: 8px;
+        }
+        .switch {
+            position: relative;
+            display: inline-block;
+            width: 40px;
+            height: 24px;
+        }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #ccc;
+            transition: .4s;
+            border-radius: 24px;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 16px;
+            width: 16px;
+            left: 4px;
+            bottom: 4px;
+            background-color: white;
+            transition: .4s;
+            border-radius: 50%;
+        }
+        input:checked + .slider { background-color: var(--accent-color); }
+        input:checked + .slider:before { transform: translateX(16px); }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 20px;
+        }
+        @media (max-width: 800px) {
+            .layout { grid-template-columns: 1fr; }
+        }
+
+        .panel {
+            background: var(--surface-color);
+            border-radius: 12px;
+            padding: 20px;
+        }
+        
+        .anime-info img {
+            width: 100%;
+            border-radius: 8px;
+        }
+        .seasons {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 15px;
+        }
+        .episodes {
+            max-height: 400px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 15px;
+        }
+        .ep-btn {
+            background: #334155;
+            text-align: left;
+            padding: 10px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .ep-btn img {
+            width: 80px;
+            border-radius: 4px;
+        }
+
+        .player-container {
+            width: 100%;
+            aspect-ratio: 16/9;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            margin-bottom: 15px;
+        }
+        iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+        }
+        .server-list {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-bottom: 20px;
+        }
+        .server-btn { background: #334155; }
+        .server-btn.active { background: var(--accent-color); }
+
+        .hidden { display: none !important; }
+        .loader {
+            border: 4px solid #334155;
+            border-top: 4px solid var(--accent-color);
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: var(--surface-color); }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Smart Docs V2</h1>
+            <p>Paste Anime Slug to auto-extract seasons, episodes, and stream directly.</p>
+        </header>
+
+        <div class="controls">
+            <input type="text" id="animeSlug" placeholder="Enter Anime Slug (e.g. dr-stone-science-future)" value="dr-stone-science-future">
+            <button onclick="fetchAnime()">Fetch Details</button>
+            <div class="toggle-container" title="Blocks popups and redirects from the video player">
+                <span>Block Redirects</span>
+                <label class="switch">
+                    <input type="checkbox" id="blockRedirects" checked onchange="updatePlayerSandbox()">
+                    <span class="slider"></span>
+                </label>
+            </div>
+        </div>
+
+        <div id="mainLoader" class="loader hidden"></div>
+
+        <div class="layout hidden" id="contentLayout">
+            <!-- Sidebar: Details & Episodes -->
+            <div class="sidebar">
+                <div class="panel anime-info" id="animeInfo">
+                    <img id="animePoster" src="" alt="Poster">
+                    <h2 id="animeTitle" style="margin: 15px 0 5px;"></h2>
+                    <p id="animeGenres" style="color: #94a3b8; font-size: 14px; margin-top: 0;"></p>
+                    
+                    <h3>Seasons</h3>
+                    <div class="seasons" id="seasonsList"></div>
+                </div>
+
+                <div class="panel" style="margin-top: 20px;">
+                    <h3 style="margin-top: 0;">Episodes</h3>
+                    <div id="epLoader" class="loader hidden"></div>
+                    <div class="episodes" id="episodesList"></div>
+                </div>
+            </div>
+
+            <!-- Main Panel: Player & Servers -->
+            <div class="panel" id="playerPanel">
+                <h3 id="nowPlaying" style="margin-top: 0;">Select an episode to watch</h3>
+                
+                <div class="player-container">
+                    <iframe id="videoPlayer" allowfullscreen></iframe>
+                </div>
+
+                <div id="streamLoader" class="loader hidden"></div>
+
+                <h3>Video Servers</h3>
+                <div class="server-list" id="serversList"></div>
+                
+                <h3>Downloads</h3>
+                <div class="server-list" id="downloadsList"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = window.location.origin;
+
+        async function fetchAnime() {
+            const slug = document.getElementById('animeSlug').value.trim();
+            if (!slug) return;
+
+            document.getElementById('mainLoader').classList.remove('hidden');
+            document.getElementById('contentLayout').classList.add('hidden');
+            document.getElementById('episodesList').innerHTML = '';
+            document.getElementById('serversList').innerHTML = '';
+            document.getElementById('downloadsList').innerHTML = '';
+            document.getElementById('videoPlayer').src = '';
+            document.getElementById('nowPlaying').innerText = 'Select an episode to watch';
+
+            try {
+                const res = await fetch(`${API_BASE}/api/anime/${slug}`);
+                const json = await res.json();
+                if (json.success && json.data) {
+                    const data = json.data;
+                    document.getElementById('animeTitle').innerText = data.title;
+                    document.getElementById('animePoster').src = data.thumbnail || '';
+                    document.getElementById('animeGenres').innerText = data.genres.join(', ');
+                    
+                    const seasonsContainer = document.getElementById('seasonsList');
+                    seasonsContainer.innerHTML = '';
+                    if (data.seasons && data.seasons.length > 0) {
+                        data.seasons.forEach((season, index) => {
+                            const btn = document.createElement('button');
+                            btn.innerText = season.name;
+                            btn.onclick = () => fetchEpisodes(season.id, btn);
+                            if (index === 0) btn.style.background = 'var(--accent-hover)';
+                            seasonsContainer.appendChild(btn);
+                        });
+                        // Auto fetch first season
+                        fetchEpisodes(data.seasons[0].id, seasonsContainer.firstChild);
+                    } else {
+                        seasonsContainer.innerHTML = '<p>No seasons found.</p>';
+                    }
+
+                    document.getElementById('contentLayout').classList.remove('hidden');
+                } else {
+                    alert('Failed to fetch anime details.');
+                }
+            } catch (err) {
+                console.error(err);
+                alert('Error fetching anime.');
+            }
+            document.getElementById('mainLoader').classList.add('hidden');
+        }
+
+        async function fetchEpisodes(seasonId, btnElement) {
+            // Update active season button
+            const btns = document.getElementById('seasonsList').querySelectorAll('button');
+            btns.forEach(b => b.style.background = 'var(--accent-color)');
+            if (btnElement) btnElement.style.background = 'var(--accent-hover)';
+
+            document.getElementById('epLoader').classList.remove('hidden');
+            const epList = document.getElementById('episodesList');
+            epList.innerHTML = '';
+
+            try {
+                const res = await fetch(`${API_BASE}/api/episodes/${seasonId}`);
+                const json = await res.json();
+                if (json.success && json.data && json.data.episodes) {
+                    json.data.episodes.forEach(ep => {
+                        const btn = document.createElement('button');
+                        btn.className = 'ep-btn';
+                        btn.innerHTML = `
+                            ${ep.thumbnail ? `<img src="${ep.thumbnail}" alt="thumb">` : ''}
+                            <span>${ep.title}</span>
+                        `;
+                        btn.onclick = () => {
+                            document.querySelectorAll('.ep-btn').forEach(b => b.style.borderColor = 'transparent');
+                            btn.style.borderLeft = '4px solid var(--accent-color)';
+                            fetchStream(ep.id, ep.title);
+                        };
+                        epList.appendChild(btn);
+                    });
+                } else {
+                    epList.innerHTML = '<p>No episodes found.</p>';
+                }
+            } catch (err) {
+                console.error(err);
+                epList.innerHTML = '<p>Error loading episodes.</p>';
+            }
+            document.getElementById('epLoader').classList.add('hidden');
+        }
+
+        async function fetchStream(episodeId, epTitle) {
+            document.getElementById('nowPlaying').innerText = `Loading ${epTitle}...`;
+            document.getElementById('streamLoader').classList.remove('hidden');
+            document.getElementById('videoPlayer').src = '';
+            
+            const serversList = document.getElementById('serversList');
+            const downloadsList = document.getElementById('downloadsList');
+            serversList.innerHTML = '';
+            downloadsList.innerHTML = '';
+
+            try {
+                const res = await fetch(`${API_BASE}/api/stream/${episodeId}`);
+                const json = await res.json();
+                
+                if (json.success && json.data) {
+                    document.getElementById('nowPlaying').innerText = `Playing: ${epTitle}`;
+                    
+                    const servers = json.data.servers || [];
+                    if (servers.length > 0) {
+                        servers.forEach((svr, idx) => {
+                            const btn = document.createElement('button');
+                            btn.className = `server-btn ${idx === 0 ? 'active' : ''}`;
+                            btn.innerText = svr.name || `Server ${idx+1}`;
+                            btn.onclick = () => {
+                                document.querySelectorAll('.server-btn').forEach(b => b.classList.remove('active'));
+                                btn.classList.add('active');
+                                playVideo(svr.url);
+                            };
+                            serversList.appendChild(btn);
+                        });
+                        playVideo(servers[0].url);
+                    } else if (json.data.video_player) {
+                        playVideo(json.data.video_player);
+                    } else {
+                        document.getElementById('nowPlaying').innerText = `No playable streams found.`;
+                    }
+
+                    const downloads = json.data.downloads || [];
+                    if (downloads.length > 0) {
+                        downloads.forEach(dl => {
+                            const a = document.createElement('a');
+                            a.href = dl.url;
+                            a.target = '_blank';
+                            a.style.textDecoration = 'none';
+                            const btn = document.createElement('button');
+                            btn.innerText = dl.name;
+                            btn.style.background = '#10b981'; // green
+                            a.appendChild(btn);
+                            downloadsList.appendChild(a);
+                        });
+                    } else {
+                        downloadsList.innerHTML = '<span style="color:#94a3b8;">No downloads available.</span>';
+                    }
+                }
+            } catch (err) {
+                console.error(err);
+                document.getElementById('nowPlaying').innerText = `Error loading stream.`;
+            }
+            document.getElementById('streamLoader').classList.add('hidden');
+        }
+
+        function playVideo(url) {
+            const player = document.getElementById('videoPlayer');
+            updatePlayerSandbox(); // Apply sandbox rules based on toggle
+            player.src = url;
+        }
+
+        function updatePlayerSandbox() {
+            const player = document.getElementById('videoPlayer');
+            const blockRedirects = document.getElementById('blockRedirects').checked;
+            
+            if (blockRedirects) {
+                // Blocks popups and top navigation (redirects)
+                player.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-presentation');
+            } else {
+                // Allows everything (default behavior)
+                player.removeAttribute('sandbox');
+            }
+            
+            // If the video is already playing, we need to reload it for sandbox changes to take effect
+            // However, reloading immediately on toggle might be annoying, so it will apply on next video load.
+        }
+    </script>
+</body>
+</html>

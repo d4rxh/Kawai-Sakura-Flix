@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AnimeSalt - Experience Anime</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons+Round" rel="stylesheet">
+    <style>
+        :root {
+            --bg-color: #020617;
+            --surface-color: #0f172a;
+            --surface-hover: #1e293b;
+            --accent-color: #3b82f6;
+            --border-color: #1e293b;
+        }
+        body {
+            background-color: var(--bg-color);
+            color: #f8fafc;
+            margin: 0;
+            overflow-x: hidden;
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+        }
+        .glass {
+            background: var(--surface-color);
+            border: 1px solid var(--border-color);
+        }
+        .glass:hover {
+            background: var(--surface-hover);
+            border: 1px solid #334155;
+        }
+        .anime-card {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .anime-card:hover {
+            transform: translateY(-8px);
+        }
+        .loader {
+            border: 3px solid rgba(255,255,255,0.1);
+            border-top: 3px solid var(--accent-color);
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .hero-gradient {
+            background: linear-gradient(to top, var(--bg-color) 0%, transparent 100%);
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg-color); }
+        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #334155; }
+    </style>
+</head>
+<body class="min-h-screen relative">
+    <!-- Background Glows -->
+    <div class="fixed inset-0 overflow-hidden pointer-events-none -z-10">
+        <div class="absolute -top-[10%] -left-[10%] w-[40%] h-[40%] bg-blue-600/10 blur-[120px] rounded-full"></div>
+        <div class="absolute top-[20%] -right-[5%] w-[30%] h-[30%] bg-emerald-600/5 blur-[100px] rounded-full"></div>
+        <div class="absolute -bottom-[10%] left-[20%] w-[50%] h-[50%] bg-indigo-600/10 blur-[150px] rounded-full"></div>
+    </div>
+
+    <!-- Navigation -->
+    <nav class="sticky top-0 z-50 glass border-t-0 border-x-0 px-6 py-4 flex items-center justify-between">
+        <div class="flex items-center gap-2 cursor-pointer" onclick="window.location.href='/'">
+            <span class="material-icons-round text-blue-500 text-3xl">play_circle_filled</span>
+            <h1 class="text-2xl font-black tracking-tighter text-white">AnimeSalt</h1>
+        </div>
+        <div class="flex-1 max-w-md mx-8 hidden md:block">
+            <div class="relative group">
+                <span class="material-icons-round absolute left-3 top-2.5 text-gray-500 group-focus-within:text-blue-500 transition-colors">search</span>
+                <input type="text" id="searchBar" placeholder="Search for anime..." 
+                    class="w-full bg-white/5 border border-white/10 rounded-full py-2 pl-10 pr-4 text-sm focus:outline-none focus:border-blue-500/50 focus:bg-white/10 transition-all">
+            </div>
+        </div>
+        <div class="flex items-center gap-4">
+            <a href="/docsv2" class="text-sm font-bold text-gray-400 hover:text-white transition-colors">Docs</a>
+            <a href="/docsv2" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-full text-sm font-bold transition-all transform hover:scale-105 shadow-lg shadow-blue-500/20">Launch Player</a>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main id="main-content" class="container mx-auto px-4 py-8">
+        <div id="page-loader" class="flex flex-col items-center justify-center py-40">
+            <div class="loader mb-4"></div>
+            <p id="loader-text" class="text-gray-400 font-medium animate-pulse">Scraping latest updates...</p>
+        </div>
+
+        <div id="content-area" class="hidden">
+            <!-- Dynamic Sections will be injected here -->
+        </div>
+    </main>
+
+    <footer class="py-12 border-t border-white/5 text-center text-gray-500 text-sm">
+        <p>&copy; 2026 AnimeSalt. All rights reserved.</p>
+        <p class="mt-1">Powered by desidubanime.me</p>
+    </footer>
+
+    <script>
+        const API_BASE = window.location.origin;
+
+        async function initHome() {
+            const params = new URLSearchParams(window.location.search);
+            const query = params.get('search');
+
+            if (query) {
+                document.getElementById('loader-text').innerText = `Searching for "${query}"...`;
+                document.getElementById('searchBar').value = query;
+                fetchSearch(query);
+            } else {
+                fetchHome();
+            }
+        }
+
+        async function fetchHome() {
+            try {
+                const res = await fetch(`${API_BASE}/api/home`);
+                const json = await res.json();
+                if (json.success && json.data) {
+                    renderContent(json.data);
+                } else {
+                    showError('Failed to load data from API.');
+                }
+            } catch (err) {
+                console.error(err);
+                showError('Error connecting to the API.');
+            }
+        }
+
+        async function fetchSearch(q) {
+            try {
+                const res = await fetch(`${API_BASE}/api/search?q=${encodeURIComponent(q)}`);
+                const json = await res.json();
+                if (json.success && json.results) {
+                    renderContent({ "Search Results": json.results });
+                } else {
+                    showError('No results found.');
+                }
+            } catch (err) {
+                showError('Search failed.');
+            }
+        }
+
+        document.getElementById('searchBar').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                window.location.href = `/?search=${encodeURIComponent(e.target.value)}`;
+            }
+        });
+
+        function renderContent(data) {
+            const contentArea = document.getElementById('content-area');
+            const loader = document.getElementById('page-loader');
+            
+            let html = '';
+
+            // Handle Spotlight first if exists
+            if (data.spotlight && data.spotlight.length > 0) {
+                const main = data.spotlight[0];
+                html += `
+                    <section class="relative w-full h-[500px] rounded-3xl overflow-hidden mb-16 group">
+                        <img src="${main.image}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-1000" />
+                        <div class="absolute inset-0 hero-gradient"></div>
+                        <div class="absolute bottom-0 left-0 p-8 md:p-12 w-full max-w-3xl">
+                            <span class="px-3 py-1 bg-blue-500 text-[10px] font-black uppercase tracking-widest rounded-md mb-4 inline-block">Spotlight</span>
+                            <h2 class="text-4xl md:text-6xl font-bold text-white mb-4 drop-shadow-2xl">${main.title}</h2>
+                            <div class="flex gap-4">
+                                <a href="/docsv2?slug=${main.slug}" class="px-8 py-3 bg-white text-black hover:bg-gray-200 rounded-xl font-bold transition-all flex items-center gap-2">
+                                    <span class="material-icons-round">play_arrow</span> Watch Now
+                                </a>
+                                <button onclick="window.location.href='/docsv2?slug=${main.slug}'" class="px-8 py-3 glass rounded-xl font-bold transition-all border border-white/10 flex items-center gap-2">
+                                    <span class="material-icons-round">info</span> Details
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+                `;
+            }
+
+            // Official Free Anime (Muse India)
+            const musePlaylists = [
+                { id: "UUYYhAzgWuxPauRXdPpLAX3Q", title: "Latest Uploads" },
+                { id: "PLpm1VVK4UL14XTDA9wPpCC6zKB2jUh9vY", title: "[Hindi] One-Punch Man" },
+                { id: "PLpm1VVK4UL16H1PewtveOnqL8QIV9F4S9", title: "[Hindi] Attack on Titan" },
+                { id: "PLpm1VVK4UL16i-EZjQaCvu70OTtrOLkog", title: "[Hindi] Re:ZERO" },
+                { id: "PLpm1VVK4UL14msnM1M-Up8Vuwph7SdteK", title: "Classroom of the Elite S4" },
+                { id: "PLpm1VVK4UL14ih7cXXuCbtFuCIgaSeIIG", title: "Re:ZERO Season 4" },
+                { id: "PLpm1VVK4UL16zEKukO8H0beDxcxhBu9X-", title: "[Hindi] Cells at Work!" },
+                { id: "PLpm1VVK4UL14dY0mjFcvcSuzEslQL1Wm5", title: "Ace of the Diamond" },
+                { id: "PLpm1VVK4UL166CMEIEPW8fStgX5i-Y3bJ", title: "Always a Catch!" },
+                { id: "PLpm1VVK4UL17bzuDNBRC2zw_fYdiq5GSl", title: "CANDY CARIES" },
+                { id: "PLpm1VVK4UL16ApHowjZLiv-E1EFXawSAk", title: "Last Boss Queen" }
+            ];
+
+            html += `
+                <section class="mb-16">
+                    <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4 mb-6">
+                        <div class="flex items-center gap-3 shrink-0">
+                            <span class="w-1.5 h-8 bg-red-600 rounded-full"></span>
+                            <h3 class="text-2xl font-bold text-white">Official Free Anime (Muse)</h3>
+                        </div>
+                        <div class="flex gap-2 overflow-x-auto pb-2 scrollbar-none w-full xl:w-auto">
+                            ${musePlaylists.map((p, idx) => `
+                                <button onclick="document.querySelectorAll('.muse-btn').forEach(b=>b.classList.remove('bg-red-500/20','border-red-500/50')); this.classList.add('bg-red-500/20','border-red-500/50'); document.getElementById('museIframe').src='https://www.youtube.com/embed/videoseries?list=${p.id}'" class="muse-btn px-4 py-2 glass rounded-xl text-xs font-bold whitespace-nowrap hover:bg-white/10 transition-all ${idx===0 ? 'bg-red-500/20 border-red-500/50' : ''}">
+                                    ${p.title}
+                                </button>
+                            `).join('')}
+                        </div>
+                    </div>
+                    <div class="w-full aspect-video rounded-3xl overflow-hidden glass shadow-2xl relative max-w-[1100px] mx-auto">
+                        <iframe id="museIframe" width="100%" height="100%" src="https://www.youtube.com/embed/videoseries?list=${musePlaylists[0].id}" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen class="absolute inset-0 w-full h-full border-0"></iframe>
+                    </div>
+                </section>
+            `;
+
+            // Loop through all sections
+            for (const [key, list] of Object.entries(data)) {
+                if (key === 'spotlight' || !list || list.length === 0) continue;
+
+                const title = key.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+                
+                html += `
+                    <section class="mb-12">
+                        <div class="flex items-center justify-between mb-6">
+                            <div class="flex items-center gap-3">
+                                <span class="w-1.5 h-8 bg-blue-500 rounded-full"></span>
+                                <h3 class="text-2xl font-bold text-white">${title}</h3>
+                            </div>
+                            <span class="text-xs font-bold text-gray-500 uppercase tracking-widest">${list.length} items</span>
+                        </div>
+                        <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-6">
+                            ${list.map(anime => `
+                                <div class="anime-card cursor-pointer group" onclick="window.location.href='/docsv2?slug=${anime.slug}'">
+                                    <div class="relative aspect-[3/4] rounded-2xl overflow-hidden glass shadow-2xl mb-3">
+                                        <img src="${anime.image}" class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" loading="lazy" />
+                                        <div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                            <span class="material-icons-round text-white text-5xl transform scale-50 group-hover:scale-100 transition-transform duration-300">play_circle</span>
+                                        </div>
+                                    </div>
+                                    <h4 class="text-sm font-bold text-gray-200 line-clamp-2 leading-tight group-hover:text-blue-400 transition-colors">${anime.title}</h4>
+                                </div>
+                            `).join('')}
+                        </div>
+                    </section>
+                `;
+            }
+
+            contentArea.innerHTML = html;
+            contentArea.classList.remove('hidden');
+            loader.classList.add('hidden');
+        }
+
+        function showError(msg) {
+            const loader = document.getElementById('page-loader');
+            loader.innerHTML = `
+                <span class="material-icons-round text-red-500 text-5xl mb-4">error_outline</span>
+                <p class="text-white font-bold">${msg}</p>
+                <button onclick="window.location.reload()" class="mt-6 px-6 py-2 glass rounded-full text-sm font-bold">Retry</button>
+            `;
+        }
+
+        initHome();
+    </script>
+</body>
+</html>

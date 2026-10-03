@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "buildCommand": "bun run build",
+  "outputDirectory": "dist",
+  "rewrites": [
+    {
+      "source": "/api/python/:path*",
+      "destination": "http://185.67.20.32:8000/api/python/:path*"
+    },
+    {
+      "source": "/api/:path*",
+      "destination": "http://185.67.20.32:8000/api/:path*"
+    },
+    {
+      "source": "/embed",
+      "destination": "http://185.67.20.32:8000/embed"
+    },
+    {
+      "source": "/proxy",
+      "destination": "http://185.67.20.32:8000/proxy"
+    },
+    {
+      "source": "/subtle-polyfill.js",
+      "destination": "http://185.67.20.32:8000/subtle-polyfill.js"
+    },
+    {
+      "source": "/((?!api/|embed|proxy|subtle-polyfill.js).*)",
+      "destination": "/index.html"
+    }
+  ]
+}
