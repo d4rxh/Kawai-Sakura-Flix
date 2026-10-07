@@ -111,8 +111,7 @@ async function generateSitemap() {
     console.log(`🎉 Sitemap successfully generated at: ${filePath}`);
 
   } catch (error) {
-    console.error('❌ Error generating sitemap:', error);
-    process.exit(1);
+    console.warn('⚠️ Warning generating sitemap, skipping:', error.message);
   }
 }
 
