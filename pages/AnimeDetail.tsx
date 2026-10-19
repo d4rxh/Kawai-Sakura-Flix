@@ -103,16 +103,9 @@ export const AnimeDetail: React.FC = () => {
   const [isRatingLoading, setIsRatingLoading] = useState(true);
   const [selectedSeason, setSelectedSeason] = useState<string>('');
 
-  const { data: rawAnime, isLoading: isAnimeLoading, isError: isAnimeError } = useApi<any>(
-      constructUrl('details', { id })
+  const { data: rawAnime, isLoading, isError } = useApi<any>(
+      id ? constructUrl('details', { id }) : ''
   );
-
-  const { data: rawEpisodes, isLoading: isEpisodesLoading, isError: isEpisodesError } = useApi<any>(
-      constructUrl('episodes', { id })
-  );
-
-  const isLoading = isAnimeLoading || isEpisodesLoading;
-  const isError = isAnimeError || isEpisodesError;
 
   const anime = useMemo(() => {
     if (!rawAnime) return null;
@@ -135,6 +128,9 @@ export const AnimeDetail: React.FC = () => {
         console.warn("AnimeDetail: No title found in data", rawAnime);
     }
 
+    const rawEps = rawAnime.episodes || info.episodes || [];
+    const epsList = Array.isArray(rawEps) ? rawEps : [];
+
     return {
       ...rawAnime,
       id: info.id || rawAnime.id,
@@ -142,7 +138,7 @@ export const AnimeDetail: React.FC = () => {
       image: info.poster || info.img || rawAnime.image || rawAnime.poster,
       banner: rawAnime.banner || info.poster || info.img || rawAnime.image || rawAnime.poster,
       description: info.description || rawAnime.description,
-      totalEpisodes: rawEpisodes?.totalEpisodes || stats.episodes?.eps || info.episodes?.eps || rawAnime.totalEpisodes || (rawAnime.episodes?.length),
+      totalEpisodes: rawAnime.totalEpisodes || stats.episodes?.eps || info.episodes?.eps || epsList.length,
       malID: info.mal_id || rawAnime.malID,
       malScore: moreInfo['MAL Score'] || moreInfo['MAL Score:'] || rawAnime.malScore,
       genres: moreInfo.Genres || rawAnime.genres || [],
@@ -152,7 +148,7 @@ export const AnimeDetail: React.FC = () => {
       relatedAnime: rawAnime.relatedAnimes || rawAnime.relatedAnime || [],
       recommendations: rawAnime.recommendedAnimes || rawAnime.recommendations || [],
       seasons: rawAnime.seasons || [],
-      episodes: (rawEpisodes?.episodes || rawAnime.episodes || []).map((ep: any) => ({
+      episodes: epsList.map((ep: any) => ({
           ...ep,
           id: ep.episodeId || ep.id,
           number: ep.episodeNo || ep.number,
@@ -160,7 +156,7 @@ export const AnimeDetail: React.FC = () => {
           isFiller: ep.filler || ep.isFiller
       }))
     };
-  }, [rawAnime, rawEpisodes]);
+  }, [rawAnime]);
 
   const episodes = useMemo(() => anime?.episodes || [], [anime]);
   const lastWatchedEpNumber = userProgress?.currentEpisode;
@@ -366,8 +362,8 @@ export const AnimeDetail: React.FC = () => {
     return num.toString();
   };
 
-  // Block rendering until both main data AND rating are ready
-  if (isLoading || isRatingLoading) return <DetailSkeleton />;
+  // Render once main anime data is loaded
+  if (isLoading) return <DetailSkeleton />;
 
   if (isError || !anime) {
      return (

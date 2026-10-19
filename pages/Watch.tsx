@@ -18,16 +18,9 @@ export const Watch: React.FC = () => {
   const [duration, setDuration] = useState<number | null>(null);
   const [selectedSeason, setSelectedSeason] = useState<string>('');
 
-  const { data: rawAnime, isLoading: isAnimeLoading, error: animeError } = useApi<any>(
+  const { data: rawAnime, isLoading, error } = useApi<any>(
       animeId ? constructUrl('details', { id: animeId }) : ''
   );
-
-  const { data: rawEpisodes, isLoading: isEpisodesLoading, error: episodesError } = useApi<any>(
-      animeId ? constructUrl('episodes', { id: animeId }) : ''
-  );
-
-  const isLoading = isAnimeLoading || isEpisodesLoading;
-  const error = animeError || episodesError;
 
   const animeData = useMemo(() => {
       if (!rawAnime) return null;
@@ -40,6 +33,8 @@ export const Watch: React.FC = () => {
       const info = rawAnime.anime?.info || rawAnime.info || rawAnime;
       const moreInfo = rawAnime.anime?.moreInfo || rawAnime.moreInfo || {};
       const stats = info.stats || {};
+      const rawEps = rawAnime.episodes || info.episodes || [];
+      const epsList = Array.isArray(rawEps) ? rawEps : [];
       
       return {
           ...rawAnime,
@@ -48,14 +43,14 @@ export const Watch: React.FC = () => {
           image: info.poster || info.img || rawAnime.image || rawAnime.poster,
           banner: rawAnime.banner || info.poster || info.img || rawAnime.image || rawAnime.poster,
           description: info.description || rawAnime.description,
-          totalEpisodes: rawEpisodes?.totalEpisodes || stats.episodes?.eps || info.episodes?.eps || rawAnime.totalEpisodes || (rawAnime.episodes?.length),
+          totalEpisodes: rawAnime.totalEpisodes || stats.episodes?.eps || info.episodes?.eps || epsList.length,
           malID: info.mal_id || rawAnime.malID,
           malScore: moreInfo['MAL Score'] || moreInfo['MAL Score:'] || rawAnime.malScore,
           genres: moreInfo.Genres || rawAnime.genres || [],
           status: moreInfo.Status || moreInfo['Status:'] || rawAnime.status,
           relatedAnime: rawAnime.relatedAnimes || rawAnime.relatedAnime || [],
           recommendations: rawAnime.recommendedAnimes || rawAnime.recommendations || [],
-          episodes: (rawEpisodes?.episodes || rawAnime.episodes || []).map((ep: any) => ({
+          episodes: epsList.map((ep: any) => ({
               ...ep,
               id: ep.episodeId || ep.id,
               number: ep.episodeNo || ep.number,
@@ -64,7 +59,7 @@ export const Watch: React.FC = () => {
               isFiller: ep.filler || ep.isFiller
           }))
       };
-  }, [rawAnime, rawEpisodes]);
+  }, [rawAnime]);
 
   const episodes = useMemo(() => animeData?.episodes || [], [animeData]);
 

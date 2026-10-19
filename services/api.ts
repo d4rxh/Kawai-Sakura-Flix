@@ -12,7 +12,7 @@ export const DEFAULT_CONFIG = {
     home: "/home", 
     search: "/search?q={q}", 
     details: "/anime/{id}", 
-    episodes: "/episodes/{id}", 
+    episodes: "/anime/{id}", 
     servers: "/stream/{id}",
     sources: "/stream/{id}",
     suggestion: "/search?q={q}", 
@@ -27,20 +27,15 @@ export const getConfig = () => {
     const stored = localStorage.getItem("api_config");
     if (stored) {
       const parsed = JSON.parse(stored);
-      
-      // Force update if old endpoints are detected or baseUrl is not the new one
-      const isOld = !parsed.baseUrl || parsed.baseUrl.includes('vercel.app') || (parsed.endpoints && Object.values(parsed.endpoints).some((v: any) => typeof v === 'string' && (v.includes('hianime') || v.includes('aniwatch'))));
-      
-      if (isOld) {
-        console.log("Old API config detected, resetting to default.");
+      // Clean up stale local storage
+      if (parsed.baseUrl !== "/api/python" || !parsed.endpoints?.search?.includes("q={q}")) {
         localStorage.removeItem("api_config");
-        return DEFAULT_CONFIG;
       }
-
       return {
         ...DEFAULT_CONFIG,
-        ...parsed,
-        endpoints: { ...DEFAULT_CONFIG.endpoints, ...parsed.endpoints }
+        apiKey: parsed.apiKey || "",
+        geminiApiKey: parsed.geminiApiKey || "",
+        endpoints: DEFAULT_CONFIG.endpoints
       };
     }
   } catch (e) {
@@ -73,7 +68,7 @@ export const constructUrl = (key: keyof typeof DEFAULT_CONFIG.endpoints, params:
   if ((key === 'search' || key === 'suggestion') && !path.includes('?')) {
      const query = queryParams.q || queryParams.keyword || '';
      if (query) {
-        path = `${path}?keyword=${encodeURIComponent(query)}`;
+        path = `${path}?q=${encodeURIComponent(query)}`;
         delete queryParams.q;
         delete queryParams.keyword;
      }
