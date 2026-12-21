@@ -69,7 +69,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   useEffect(() => {
     if (streamData?.sources && streamData.sources.length > 0) {
       const current = streamData.sources[selectedSourceIndex];
-      const isDirectEmbed = current && ['vmoly', 'mirror', 'streamp2p', 'abyss', 'playerx', 'ruby', 'filemoon', 'animesalt'].some(k => (current.name || current.quality || '').toLowerCase().includes(k));
+      const isDirectEmbed = current && ['vmoly', 'mirror', 'streamp2p', 'abyss', 'playerx', 'ruby', 'filemoon', 'animesalt', 'ravok', 'hindi', 'tamil', 'telugu'].some(k => (current.name || current.quality || '').toLowerCase().includes(k));
       if (isDirectEmbed) {
         // Keep direct embed selected! Do not auto-switch to MegaPlay!
         return;

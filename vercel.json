@@ -6,26 +6,18 @@
   "rewrites": [
     {
       "source": "/api/python/:path*",
-      "destination": "http://185.67.20.32:8000/api/python/:path*"
+      "destination": "/api/python?__path=:path*"
     },
     {
-      "source": "/api/:path*",
-      "destination": "http://185.67.20.32:8000/api/:path*"
+      "source": "/api/python",
+      "destination": "/api/python"
     },
     {
-      "source": "/embed",
-      "destination": "http://185.67.20.32:8000/embed"
+      "source": "/api/proxy",
+      "destination": "/api/proxy"
     },
     {
-      "source": "/proxy",
-      "destination": "http://185.67.20.32:8000/proxy"
-    },
-    {
-      "source": "/subtle-polyfill.js",
-      "destination": "http://185.67.20.32:8000/subtle-polyfill.js"
-    },
-    {
-      "source": "/((?!api/|embed|proxy|subtle-polyfill.js).*)",
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ]

@@ -1,17 +1,17 @@
 import os
-from .providers.desidubanime import DesidubanimeProvider
+from .providers.megaplay import MegaplayProvider
 from .providers.animesalt import AnimesaltProvider
 from .redis_cache import cache
 
-ACTIVE_PROVIDER_NAME = os.getenv("ACTIVE_PROVIDER", "desidubanime").lower()
+ACTIVE_PROVIDER_NAME = os.getenv("ACTIVE_PROVIDER", "megaplay").lower()
 
-desidub_provider = DesidubanimeProvider()
+megaplay_provider = MegaplayProvider()
 animesalt_provider = AnimesaltProvider()
 
 def get_provider(name: str = ACTIVE_PROVIDER_NAME):
     if name == "animesalt":
         return animesalt_provider
-    return desidub_provider
+    return megaplay_provider
 
 provider = get_provider()
 
@@ -44,8 +44,8 @@ async def scrape_details(slug: str):
     if slug.startswith("animesalt|"):
         data = await animesalt_provider.scrape_details(slug.replace("animesalt|", ""))
     else:
-        clean = slug.replace("desidubanime|", "")
-        data = await desidub_provider.scrape_details(clean)
+        clean = slug.replace("megaplay|", "")
+        data = await megaplay_provider.scrape_details(clean)
         
     if data and data.get("title") and data.get("title") != "Untitled":
         cache.set(cache_key, data, ttl=86400)  # 24 hours
@@ -59,8 +59,8 @@ async def scrape_episodes(anime_id: str, page: int = 1):
     if anime_id.startswith("animesalt|"):
         data = await animesalt_provider.scrape_episodes(anime_id.replace("animesalt|", ""), page)
     else:
-        clean = anime_id.replace("desidubanime|", "")
-        data = await desidub_provider.scrape_episodes(clean, page)
+        clean = anime_id.replace("megaplay|", "")
+        data = await megaplay_provider.scrape_episodes(clean, page)
     if data:
         cache.set(cache_key, data, ttl=3600)  # 1 hour
     return data
@@ -73,8 +73,8 @@ async def scrape_episode(episode_id: str):
     if episode_id.startswith("animesalt|"):
         data = await animesalt_provider.scrape_episode(episode_id.replace("animesalt|", ""))
     else:
-        clean = episode_id.replace("desidubanime|", "")
-        data = await desidub_provider.scrape_episode(clean)
+        clean = episode_id.replace("megaplay|", "")
+        data = await megaplay_provider.scrape_episode(clean)
     if data:
         cache.set(cache_key, data, ttl=1800)  # 30 mins
     return data

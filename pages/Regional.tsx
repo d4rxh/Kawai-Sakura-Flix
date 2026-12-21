@@ -136,11 +136,12 @@ export const Regional: React.FC = () => {
                             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 md:gap-6">
                                 {(Array.isArray(searchData) ? searchData : (searchData?.results || searchData?.data || [])).map((item: any) => (
                                     <AnimeCard 
-                                        key={item.slug || item.id}
+                                        key={item.id || item.slug}
                                         anime={{
-                                            id: item.slug || item.id,
+                                            id: item.id || item.slug,
                                             title: item.title || item.name || 'Untitled',
                                             image: item.image || item.poster || '',
+                                            poster: item.poster || item.image || '',
                                             banner: item.banner || item.image || item.poster || '',
                                             type: item.type || 'TV',
                                             episodes: item.episodes || { sub: 0, dub: 1, eps: 0 }
@@ -156,19 +157,23 @@ export const Regional: React.FC = () => {
 
                 {!isLoading && !isError && !debouncedQuery && homeData && Object.keys(homeData).length > 0 && (
                     <div className="space-y-4">
-                        {Object.entries(homeData).map(([key, items]: [string, any], idx: number) => (
+                        {Object.entries(homeData)
+                            .filter(([, items]) => Array.isArray(items) && items.length > 0)
+                            .sort(([a], [b]) => (a === 'regional' ? -1 : b === 'regional' ? 1 : 0))
+                            .map(([key, items]: [string, any], idx: number) => (
                             <HorizontalSection 
                                 key={idx}
-                                title={key.replace(/_/g, ' ').toUpperCase()}
+                                title={key === 'regional' ? 'HINDI / TAMIL / TELUGU DUBS' : key.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ').toUpperCase()}
                                 isRegional={true}
-                                items={Array.isArray(items) ? items.map((item: any) => ({
-                                    id: item.slug || item.id,
+                                items={items.map((item: any) => ({
+                                    id: item.id || item.slug,
                                     title: item.title || item.name || 'Untitled',
                                     image: item.image || item.poster || '',
+                                    poster: item.poster || item.image || '',
                                     banner: item.banner || item.image || item.poster || '',
                                     type: item.type || 'TV',
                                     episodes: item.episodes || { sub: 0, dub: 1, eps: 0 }
-                                } as Anime)) : []}
+                                } as Anime))}
                             />
                         ))}
                     </div>

@@ -2,23 +2,20 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { handleAnimeApiRequest } from './api/_animeService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const PYTHON_API = process.env.PYTHON_API || 'http://127.0.0.1:8000';
 
 app.use(cors());
 app.use(express.json());
 
-// API Routes to proxy to Python FastAPI backend
+// Unified Anime API handler (MegaPlay + AniList + Anikoto + AnimeSalt)
 const API_PREFIXES = [
   '/api/python',
-  '/api/megaplay-sources',
-  '/subtle-polyfill.js',
-  '/embed',
   '/home',
   '/search',
   '/anime',
@@ -26,35 +23,36 @@ const API_PREFIXES = [
   '/stream',
   '/genres',
   '/genre',
-  '/api/proxy',
+  '/schedule',
   '/health'
 ];
+
+app.get('/api/proxy', async (req, res) => {
+  const target = String(req.query.url || '');
+  if (!target || !/^https?:\/\//i.test(target)) {
+    return res.status(400).json({ success: false, error: 'Invalid URL' });
+  }
+  try {
+    const upstream = await fetch(target, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        Referer: new URL(target).origin + '/',
+      },
+    });
+    res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/octet-stream');
+    res.status(upstream.status).send(Buffer.from(await upstream.arrayBuffer()));
+  } catch (err: any) {
+    res.status(502).json({ success: false, error: err?.message || 'Proxy error' });
+  }
+});
 
 app.use(async (req, res, next) => {
   const isApi = API_PREFIXES.some(prefix => req.path === prefix || req.path.startsWith(prefix + '/'));
   if (!isApi) {
     return next();
   }
-  try {
-    const targetUrl = `${PYTHON_API}${req.originalUrl}`;
-    const fetchOptions: RequestInit = {
-      method: req.method,
-      headers: {
-        'Accept': req.headers['accept'] || 'application/json',
-        'Content-Type': req.headers['content-type'] || 'application/json'
-      }
-    };
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.body && Object.keys(req.body).length > 0) {
-      fetchOptions.body = JSON.stringify(req.body);
-    }
-    const response = await fetch(targetUrl, fetchOptions);
-    const contentType = response.headers.get('content-type') || 'application/json';
-    res.setHeader('Content-Type', contentType);
-    const data = await response.arrayBuffer();
-    res.status(response.status).send(Buffer.from(data));
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
+  const result = await handleAnimeApiRequest(req.path, req.query as Record<string, string | string[] | undefined>);
+  res.status(result.status).json(result.body);
 });
 
 // Serve static frontend files if built
@@ -73,5 +71,5 @@ app.use((req, res) => {
 
 app.listen(PORT, () => {
   console.log(`SakuraFlix server running on http://0.0.0.0:${PORT}`);
-  console.log(`Proxying API requests to ${PYTHON_API}`);
+  console.log('Active providers: megaplay.buzz, graphql.anilist.co, anikotoapi.site, animesalt.cx');
 });

@@ -7,7 +7,7 @@ from .base import BaseProvider
 
 class AnimesaltProvider(BaseProvider):
     def __init__(self):
-        self.base_url = "https://animesalt.ac"
+        self.base_url = "https://animesalt.cx"
         self.headers = {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
             "Referer": self.base_url + "/"
