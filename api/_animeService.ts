@@ -434,7 +434,10 @@ async function fetchAnimeSaltDetails(slug: string): Promise<any | null> {
   const genres = [...new Set(genreMatches.map((g) => stripHtml(g[1])).filter(Boolean))].slice(0, 8);
 
   let episodes: any[] = [];
+  let moviePlayers: string[] = [];
   if (isMovie) {
+    const movieSources = await fetchAnimeSaltStream(`movie:${cleanSlug}`);
+    moviePlayers = movieSources.map((s) => s.url).filter(Boolean);
     episodes = [
       {
         id: `animesalt|movie:${cleanSlug}`,
@@ -496,6 +499,7 @@ async function fetchAnimeSaltDetails(slug: string): Promise<any | null> {
     is_movie: isMovie,
     hasSub: true,
     hasDub: true,
+    movie_players: moviePlayers,
     episodes,
     totalEpisodes: episodes.length,
   };
@@ -572,7 +576,7 @@ async function fetchAnimeSaltStream(epSlug: string): Promise<any[]> {
 
 // ==================== High-Level API Methods ====================
 export async function getHomeData() {
-  const cached = cacheGet<any>('home:v3');
+  const cached = cacheGet<any>('home:v4');
   if (cached) return cached;
 
   const query = `
@@ -630,7 +634,7 @@ export async function getHomeData() {
   };
 
   if (result.spotlight.length > 0 || result.trending.length > 0 || result.latestEpisode.length > 0) {
-    cacheSet('home:v3', result, 900); // 15 min
+    cacheSet('home:v4', result, 900); // 15 min
   }
   return result;
 }
@@ -1002,9 +1006,87 @@ export async function getAnimeDetails(rawId: string) {
   return null;
 }
 
+async function probeMegaPlayUrl(url: string): Promise<'ok' | 'missing' | 'unknown'> {
+  try {
+    const resp = await fetchWithTimeout(
+      url,
+      {
+        headers: {
+          'User-Agent': UA,
+          Referer: 'https://kawai-sakura-flix.vercel.app/',
+        },
+      },
+      3500
+    );
+    if (!resp.ok) return 'missing';
+    const text = await resp.text();
+    if (text.includes('<title>Error - MegaPlay</title>') || text.includes("We can't find the file")) {
+      return 'missing';
+    }
+    if (text.includes('megaplay-player') || text.includes('data-id=')) {
+      return 'ok';
+    }
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+async function resolveMegaPlayFallbackBySlug(slugOrTitle: string, epNum: string): Promise<any[]> {
+  try {
+    const cleanTitle = slugOrTitle
+      .replace(/^movie:/i, '')
+      .replace(/-\d+x\d+$/i, '')
+      .replace(/-episode-\d+$/i, '')
+      .replace(/-/g, ' ')
+      .trim();
+    if (!cleanTitle) return [];
+    const data = await anilistQuery(
+      `query ($search: String) { Media(search: $search, type: ANIME) { id idMal } }`,
+      { search: cleanTitle }
+    );
+    const m = data?.Media;
+    if (!m?.id) return [];
+    const candidates: any[] = [];
+    candidates.push({
+      name: 'MegaPlay (SUB)',
+      quality: 'MegaPlay (SUB)',
+      server: 'MegaPlay (SUB)',
+      url: `${MEGAPLAY_BASE}/stream/ani/${m.id}/${epNum}/sub?autoplay=1`,
+      isM3U8: false,
+    });
+    candidates.push({
+      name: 'MegaPlay (DUB)',
+      quality: 'MegaPlay (DUB)',
+      server: 'MegaPlay (DUB)',
+      url: `${MEGAPLAY_BASE}/stream/ani/${m.id}/${epNum}/dub?autoplay=1`,
+      isM3U8: false,
+    });
+    if (m.idMal) {
+      candidates.push({
+        name: 'MegaPlay MAL (SUB)',
+        quality: 'MegaPlay MAL (SUB)',
+        server: 'MegaPlay MAL (SUB)',
+        url: `${MEGAPLAY_BASE}/stream/mal/${m.idMal}/${epNum}/sub?autoplay=1`,
+        isM3U8: false,
+      });
+      candidates.push({
+        name: 'MegaPlay MAL (DUB)',
+        quality: 'MegaPlay MAL (DUB)',
+        server: 'MegaPlay MAL (DUB)',
+        url: `${MEGAPLAY_BASE}/stream/mal/${m.idMal}/${epNum}/dub?autoplay=1`,
+        isM3U8: false,
+      });
+    }
+    return candidates;
+  } catch {
+    return [];
+  }
+}
+
 export async function getStreamData(rawId: string, queryEp?: string | null) {
   const decoded = decodeURIComponent(rawId).trim();
-  const key = `stream:v3:${decoded}:${queryEp || ''}`;
+  const key = `stream:v4:${decoded}:${queryEp || ''}`;
   const cached = cacheGet<any>(key);
   if (cached) return cached;
 
@@ -1016,7 +1098,7 @@ export async function getStreamData(rawId: string, queryEp?: string | null) {
     epStr = decoded.slice(idx + 1);
   }
 
-  const sources: any[] = [];
+  let sources: any[] = [];
   const pushSource = (name: string, url: string) => {
     if (!url || sources.some((s) => s.url === url)) return;
     sources.push({
@@ -1031,6 +1113,13 @@ export async function getStreamData(rawId: string, queryEp?: string | null) {
   if (provider === 'animesalt') {
     const saltSources = await fetchAnimeSaltStream(epStr);
     saltSources.forEach((s) => pushSource(s.name, s.url));
+    // Fallback to MegaPlay if AnimeSalt returned no streams (e.g., datacenter IP block)
+    if (sources.length === 0) {
+      const epMatch = epStr.match(/(\d+)x(\d+)$/) || epStr.match(/-(\d+)$/);
+      const epNum = epMatch ? epMatch[epMatch.length - 1] : queryEp || '1';
+      const fallback = await resolveMegaPlayFallbackBySlug(epStr, epNum);
+      fallback.forEach((s) => pushSource(s.name, s.url));
+    }
   } else if (provider === 'megaplay' || !provider) {
     // Parse URL-safe composite ID: s2-{embedId}-ani-{aniId}-mal-{malId}-ep-{epNum} OR {aniId}-mal-{malId}-ep-{epNum}
     const s2Match = epStr.match(/s2-([^-\s]+)/);
@@ -1069,8 +1158,23 @@ export async function getStreamData(rawId: string, queryEp?: string | null) {
     saltTry.forEach((s) => pushSource(s.name, s.url));
   }
 
+  // Filter/prioritize verified MegaPlay URLs (so broken `ani/101922/1/sub` drops behind working `mal/38000/1/sub`)
+  if (sources.some((s) => s.url.includes('megaplay.buzz'))) {
+    const checked = await Promise.all(
+      sources.map(async (s) => {
+        if (!s.url.includes('megaplay.buzz')) return { s, status: 'ok' as const };
+        return { s, status: await probeMegaPlayUrl(s.url) };
+      })
+    );
+    const verified = checked.filter((c) => c.status === 'ok').map((c) => c.s);
+    const unknown = checked.filter((c) => c.status === 'unknown').map((c) => c.s);
+    if (verified.length > 0 || unknown.length > 0) {
+      sources = [...verified, ...unknown];
+    }
+  }
+
   const res = {
-    headers: { Referer: `${MEGAPLAY_BASE}/` },
+    headers: { Referer: 'https://kawai-sakura-flix.vercel.app/' },
     sources,
     servers: sources,
   };
@@ -1101,6 +1205,27 @@ export async function handleAnimeApiRequest(
           disabled_providers: [{ name: 'desidubanime.me', reason: 'Cloudflare anti-bot challenge (HTTP 403)' }],
         },
       };
+    }
+
+    if (cleanPath === '/diag') {
+      const diag: Record<string, any> = { region: process.env.VERCEL_REGION || 'local' };
+      try {
+        const r = await fetchWithTimeout(ANIMESALT_BASE, { headers: { 'User-Agent': UA, Referer: `${ANIMESALT_BASE}/` } }, 6000);
+        const txt = await r.text();
+        diag.animesalt_home = { status: r.status, bytes: txt.length, articles: (txt.match(/<article\b/gi) || []).length, title: (txt.match(/<title>([^<]+)<\/title>/i) || [])[1] || '' };
+      } catch (e: any) {
+        diag.animesalt_home = { error: e?.message || String(e) };
+      }
+      try {
+        const r = await fetchWithTimeout(`${ANIMESALT_BASE}/episode/naruto-1x1/`, { headers: { 'User-Agent': UA, Referer: `${ANIMESALT_BASE}/` } }, 6000);
+        const txt = await r.text();
+        diag.animesalt_ep1 = { status: r.status, bytes: txt.length, hasRavok: txt.includes('ravok'), hasAbyss: txt.includes('player.php') };
+      } catch (e: any) {
+        diag.animesalt_ep1 = { error: e?.message || String(e) };
+      }
+      diag.megaplay_naruto_probe = await probeMegaPlayUrl(`${MEGAPLAY_BASE}/stream/ani/20/1/sub?autoplay=1`);
+      diag.megaplay_ds_mal_probe = await probeMegaPlayUrl(`${MEGAPLAY_BASE}/stream/mal/38000/1/sub?autoplay=1`);
+      return { status: 200, body: diag };
     }
 
     if (cleanPath === '/home') {

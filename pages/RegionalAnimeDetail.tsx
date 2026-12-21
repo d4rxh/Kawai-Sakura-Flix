@@ -46,7 +46,7 @@ export const RegionalAnimeDetail: React.FC = () => {
     }
 
     const seasons = Object.entries(seasonsMap).map(([title, episodes]) => ({
-        title: `Season ${title}`,
+        title: title.startsWith('Season') || title === 'Movie' ? title : `Season ${title}`,
         episodes
     }));
 
@@ -140,7 +140,7 @@ export const RegionalAnimeDetail: React.FC = () => {
                             {seasons[selectedSeasonIdx]?.episodes?.map((ep: any) => (
                                 <Link 
                                     key={ep.id}
-                                    to={`/regional/watch/${encodeURIComponent(id || '')}/${ep.number}`}
+                                    to={`/regional/watch/${encodeURIComponent(id || '')}/${encodeURIComponent(ep.id)}`}
                                     className="group flex gap-4 bg-dark-900 border border-white/5 hover:border-brand-400/50 rounded-sm overflow-hidden transition-all"
                                 >
                                     <div className="relative w-32 md:w-40 flex-shrink-0 aspect-video bg-dark-800">

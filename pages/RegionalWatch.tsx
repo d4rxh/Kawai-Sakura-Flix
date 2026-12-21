@@ -43,7 +43,7 @@ export const RegionalWatch: React.FC = () => {
     const handleNavigate = (direction: 'prev' | 'next') => {
         const target = direction === 'next' ? nextEp : prevEp;
         if (target) {
-            navigate(`/regional/watch/${encodeURIComponent(animeId || '')}/${target.number}`);
+            navigate(`/regional/watch/${encodeURIComponent(animeId || '')}/${encodeURIComponent(target.id)}`);
         }
     };
 
@@ -137,6 +137,7 @@ export const RegionalWatch: React.FC = () => {
                                     src={animeData.movie_players?.[0] || ''}
                                     className="w-full h-full border-none"
                                     allowFullScreen
+                                    referrerPolicy="strict-origin-when-cross-origin"
                                     allow="autoplay; fullscreen; picture-in-picture"
                                 />
                             </div>
@@ -216,7 +217,7 @@ export const RegionalWatch: React.FC = () => {
                                                 {filteredEpisodes.map((ep: any) => {
                                                     const isActive = currentEp?.id === ep.id || String(ep.number) === String(episodeNumber);
                                                     return (
-                                                        <Link key={ep.id} to={`/regional/watch/${encodeURIComponent(animeId || '')}/${ep.number}`}
+                                                        <Link key={ep.id} to={`/regional/watch/${encodeURIComponent(animeId || '')}/${encodeURIComponent(ep.id)}`}
                                                             className={`flex items-center gap-2 p-2 rounded-lg group transition-all border-l-2 ${isActive ? '' : 'border-transparent hover:border-pink-500/30'}`}
                                                             style={isActive ? { background: 'rgba(244,114,182,0.1)', borderLeftColor: '#f472b6' } : {}}>
                                                             <div className={`w-7 h-6 flex items-center justify-center rounded-md font-mono text-[10px] font-bold flex-shrink-0 ${isActive ? 'text-black' : 'text-zinc-500 group-hover:text-white bg-dark-800'}`}
@@ -235,7 +236,7 @@ export const RegionalWatch: React.FC = () => {
                                                 {filteredEpisodes.map((ep: any) => {
                                                     const isActive = currentEp?.id === ep.id || String(ep.number) === String(episodeNumber);
                                                     return (
-                                                        <Link key={ep.id} to={`/regional/watch/${encodeURIComponent(animeId || '')}/${ep.number}`}
+                                                        <Link key={ep.id} to={`/regional/watch/${encodeURIComponent(animeId || '')}/${encodeURIComponent(ep.id)}`}
                                                             className={`aspect-square flex items-center justify-center rounded-lg border transition-all ${isActive ? 'text-black font-bold' : 'text-zinc-400 hover:text-white'}`}
                                                             style={isActive
                                                                 ? { background: 'linear-gradient(135deg, #f472b6, #ec4899)', borderColor: '#f472b6' }
