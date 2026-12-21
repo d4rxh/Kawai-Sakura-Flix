@@ -12,6 +12,13 @@ const ANILIST_URL = 'https://graphql.anilist.co';
 const ANIKOTO_URL = 'https://anikotoapi.site';
 const MEGAPLAY_BASE = 'https://megaplay.buzz';
 const ANIMESALT_BASE = 'https://animesalt.cx';
+const ANIVEXA_URL = (process.env.ANIVEXA_API_URL || 'http://31.42.125.145:4000').replace(/\/+$/, '');
+
+// Curated popular anime verified on AnimeSalt for Hindi/Regional fallback when Vercel IP gets CF 403
+const REGIONAL_ANILIST_IDS = [
+  151807, 101922, 20, 1735, 113415, 21, 16498, 1535,
+  140960, 127230, 120120, 97940, 137822, 171018, 21459, 269,
+];
 
 // Simple in-memory TTL cache (per warm serverless container / server process)
 const memCache = new Map<string, { value: any; expiresAt: number }>();
@@ -574,9 +581,121 @@ async function fetchAnimeSaltStream(epSlug: string): Promise<any[]> {
   return sources;
 }
 
+async function fetchAnivexaJson(path: string, timeoutMs = 8000): Promise<any | null> {
+  if (!ANIVEXA_URL) return null;
+  try {
+    const resp = await fetchWithTimeout(
+      `${ANIVEXA_URL}${path}`,
+      { headers: { Accept: 'application/json' } },
+      timeoutMs
+    );
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch {
+    return null;
+  }
+}
+
+function mapAnivexaEmbeds(streams: any[]): any[] {
+  const out: any[] = [];
+  for (const s of streams || []) {
+    const url = String(s?.url || '').trim();
+    // Only return direct HTTPS embeds (avoids mixed-content blocks on HTTPS Vercel site and keeps video off VPS bandwidth)
+    if (!url || !url.startsWith('https://')) continue;
+    if (out.some((x) => x.url === url)) continue;
+    const server = String(s?.server || '').trim();
+    const lang = String(s?.language || '').trim();
+    const label = server.toLowerCase() === 'ravok'
+      ? `Ravok HD${lang ? ` (${lang})` : ''}`
+      : `AnimeSalt ${lang || server || 'Embed'}`;
+    out.push({
+      name: label,
+      quality: label,
+      server: server || 'AnimeSalt',
+      url,
+      isM3U8: url.toLowerCase().includes('.m3u8'),
+    });
+  }
+  return out;
+}
+
+async function fetchAnivexaAnimeSaltEpisodes(aniId: number, fallbackPoster = ''): Promise<any[]> {
+  const json = await fetchAnivexaJson(`/episodes/animesalt/${aniId}`, 9000);
+  const rawEps = json?.animesalt?.episodes;
+  const list = Array.isArray(rawEps?.dub) && rawEps.dub.length > 0
+    ? rawEps.dub
+    : Array.isArray(rawEps?.sub)
+      ? rawEps.sub
+      : [];
+  if (!list.length) return [];
+
+  return list.map((ep: any) => {
+    const rawId = String(ep?.id || '');
+    const epSlug = rawId.split('/').pop() || `animesalt-${ep.number}`;
+    const audio = rawId.includes('/sub/') ? 'sub' : 'dub';
+    const epNum = Number(ep?.number) || 1;
+    const compId = `animesalt|av-${aniId}-${audio}-${epSlug}`;
+    const snMatch = String(ep?.sourceNumber || '').match(/^(\d+)x/i);
+    return {
+      id: compId,
+      episodeId: compId,
+      number: epNum,
+      episodeNo: epNum,
+      title: ep?.title || `Episode ${epNum}`,
+      name: ep?.title || `Episode ${epNum}`,
+      description: ep?.description || '',
+      thumbnail: ep?.image || fallbackPoster,
+      season: snMatch ? `Season ${snMatch[1]}` : 'Season 1',
+      isFiller: Boolean(ep?.filler),
+      isSubbed: true,
+      isDubbed: true,
+    };
+  });
+}
+
+async function fetchAnivexaAnimeSaltEmbedsByAniEp(aniId: number, epNum: number): Promise<any[]> {
+  const cKey = `avx:salt:${aniId}:${epNum}`;
+  const cached = cacheGet<any[]>(cKey);
+  if (cached) return cached;
+
+  const epJson = await fetchAnivexaJson(`/episodes/animesalt/${aniId}`, 6500);
+  const rawEps = epJson?.animesalt?.episodes;
+  const dubList = Array.isArray(rawEps?.dub) ? rawEps.dub : [];
+  const subList = Array.isArray(rawEps?.sub) ? rawEps.sub : [];
+  const match =
+    dubList.find((e: any) => Number(e?.number) === epNum) ||
+    subList.find((e: any) => Number(e?.number) === epNum);
+  if (!match?.id) return [];
+
+  const watchPath = `/${String(match.id).replace(/^\/+/, '')}`;
+  const wJson = await fetchAnivexaJson(watchPath, 6500);
+  const embeds = mapAnivexaEmbeds(wJson?.streams || []);
+  if (embeds.length > 0) cacheSet(cKey, embeds, 1800);
+  return embeds;
+}
+
+async function fetchRegionalCatalogFallback(): Promise<any[]> {
+  try {
+    const query = `
+      query ($ids: [Int]) {
+        Page(page: 1, perPage: 20) {
+          media(id_in: $ids, type: ANIME, sort: POPULARITY_DESC) { ${MEDIA_FIELDS} }
+        }
+      }
+    `;
+    const data = await anilistQuery(query, { ids: REGIONAL_ANILIST_IDS });
+    return (data?.Page?.media || []).map((m: any) => {
+      const mapped = mapAniListMedia(m);
+      return { ...mapped, id: `animesalt|${m.id}` };
+    });
+  } catch {
+    return [];
+  }
+}
+
 // ==================== High-Level API Methods ====================
 export async function getHomeData() {
-  const cached = cacheGet<any>('home:v4');
+  const cached = cacheGet<any>('home:v5');
   if (cached) return cached;
 
   const query = `
@@ -605,7 +724,10 @@ export async function getHomeData() {
   const upcoming = (al?.upcoming?.media || []).map(mapAniListMedia);
 
   const anikotoItems = anikotoRes.status === 'fulfilled' ? anikotoRes.value.map(mapAnikotoItem) : [];
-  const saltItems = saltRes.status === 'fulfilled' ? saltRes.value.slice(0, 20) : [];
+  let saltItems = saltRes.status === 'fulfilled' ? saltRes.value.slice(0, 20) : [];
+  if (saltItems.length === 0) {
+    saltItems = await fetchRegionalCatalogFallback();
+  }
 
   const spotlight = (trending.length > 0 ? trending : anikotoItems).slice(0, 8);
   const latestEpisode = [
@@ -634,7 +756,7 @@ export async function getHomeData() {
   };
 
   if (result.spotlight.length > 0 || result.trending.length > 0 || result.latestEpisode.length > 0) {
-    cacheSet('home:v4', result, 900); // 15 min
+    cacheSet('home:v5', result, 900); // 15 min
   }
   return result;
 }
@@ -813,7 +935,7 @@ export async function getScheduleData() {
 
 export async function getAnimeDetails(rawId: string) {
   const decoded = decodeURIComponent(rawId).trim();
-  const key = `details:v3:${decoded}`;
+  const key = `details:v4:${decoded}`;
   const cached = cacheGet<any>(key);
   if (cached) return cached;
 
@@ -825,15 +947,49 @@ export async function getAnimeDetails(rawId: string) {
     slug = decoded.slice(idx + 1);
   }
 
-  // 1. AnimeSalt direct lookup
+  // 1. AnimeSalt direct lookup (then self-hosted Anivexa-API VPS fallback for Vercel IPs!)
   if (provider === 'animesalt') {
-    const salt = await fetchAnimeSaltDetails(slug);
-    if (salt) {
-      cacheSet(key, salt, 3600);
-      return salt;
+    const isNumericSlug = /^\d+$/.test(slug);
+    if (!isNumericSlug) {
+      const salt = await fetchAnimeSaltDetails(slug);
+      if (salt) {
+        cacheSet(key, salt, 3600);
+        return salt;
+      }
     }
-    // Fall back to AniList search if slug wasn't found on animesalt.cx
-    slug = slug.replace(/-/g, ' ');
+    try {
+      const alData = await anilistQuery(
+        isNumericSlug
+          ? `query ($id: Int) { Media(id: $id, type: ANIME) { ${MEDIA_FIELDS} } }`
+          : `query ($search: String) { Media(search: $search, type: ANIME) { ${MEDIA_FIELDS} } }`,
+        isNumericSlug ? { id: parseInt(slug, 10) } : { search: slug.replace(/-/g, ' ') }
+      );
+      const m = alData?.Media;
+      if (m?.id) {
+        const base = mapAniListMedia(m);
+        const avEps = await fetchAnivexaAnimeSaltEpisodes(m.id, base.poster);
+        if (avEps.length > 0) {
+          const detail = {
+            ...base,
+            id: `animesalt|${m.id}`,
+            malID: m.idMal || undefined,
+            alID: m.id,
+            hasSub: true,
+            hasDub: true,
+            episodes: avEps,
+            totalEpisodes: avEps.length,
+            recommendations: [],
+            relatedAnime: [],
+          };
+          cacheSet(key, detail, 3600);
+          return detail;
+        }
+      }
+    } catch {
+      // fall through to MegaPlay below
+    }
+    // Fall back to AniList + MegaPlay if slug wasn't found on AnimeSalt / Anivexa
+    slug = isNumericSlug ? slug : slug.replace(/-/g, ' ');
     provider = 'megaplay';
   }
 
@@ -1086,7 +1242,7 @@ async function resolveMegaPlayFallbackBySlug(slugOrTitle: string, epNum: string)
 
 export async function getStreamData(rawId: string, queryEp?: string | null) {
   const decoded = decodeURIComponent(rawId).trim();
-  const key = `stream:v4:${decoded}:${queryEp || ''}`;
+  const key = `stream:v5:${decoded}:${queryEp || ''}`;
   const cached = cacheGet<any>(key);
   if (cached) return cached;
 
@@ -1111,14 +1267,48 @@ export async function getStreamData(rawId: string, queryEp?: string | null) {
   };
 
   if (provider === 'animesalt') {
-    const saltSources = await fetchAnimeSaltStream(epStr);
-    saltSources.forEach((s) => pushSource(s.name, s.url));
-    // Fallback to MegaPlay if AnimeSalt returned no streams (e.g., datacenter IP block)
-    if (sources.length === 0) {
-      const epMatch = epStr.match(/(\d+)x(\d+)$/) || epStr.match(/-(\d+)$/);
-      const epNum = epMatch ? epMatch[epMatch.length - 1] : queryEp || '1';
-      const fallback = await resolveMegaPlayFallbackBySlug(epStr, epNum);
-      fallback.forEach((s) => pushSource(s.name, s.url));
+    // Format from Anivexa: av-{aniId}-{sub|dub}-{epSlug}
+    const avMatch = epStr.match(/^av-(\d+)-(sub|dub)-(.+)$/i);
+    if (avMatch) {
+      const [, aniIdStr, audio, epSlug] = avMatch;
+      const wJson = await fetchAnivexaJson(`/watch/animesalt/${aniIdStr}/${audio}/${encodeURIComponent(epSlug)}`, 8500);
+      mapAnivexaEmbeds(wJson?.streams || []).forEach((s) => pushSource(s.name, s.url));
+      // Also attach MegaPlay SUB/DUB backup right after Hindi/Regional embeds!
+      const epNumMatch = epSlug.match(/(\d+)x(\d+)$/) || epSlug.match(/-(\d+)$/);
+      const epNum = epNumMatch ? epNumMatch[epNumMatch.length - 1] : queryEp || '1';
+      pushSource('MegaPlay (SUB)', `${MEGAPLAY_BASE}/stream/ani/${aniIdStr}/${epNum}/sub?autoplay=1`);
+      pushSource('MegaPlay (DUB)', `${MEGAPLAY_BASE}/stream/ani/${aniIdStr}/${epNum}/dub?autoplay=1`);
+    } else {
+      const saltSources = await fetchAnimeSaltStream(epStr);
+      saltSources.forEach((s) => pushSource(s.name, s.url));
+      // Fallback to self-hosted Anivexa-API VPS when direct AnimeSalt fetch is blocked on Vercel IP
+      if (sources.length === 0) {
+        const epMatch = epStr.match(/(\d+)x(\d+)$/) || epStr.match(/-(\d+)$/);
+        const epNum = epMatch ? epMatch[epMatch.length - 1] : queryEp || '1';
+        const cleanTitle = epStr
+          .replace(/^movie:/i, '')
+          .replace(/-\d+x\d+$/i, '')
+          .replace(/-episode-\d+$/i, '')
+          .replace(/-/g, ' ')
+          .trim();
+        if (cleanTitle) {
+          try {
+            const al = await anilistQuery(
+              `query ($search: String) { Media(search: $search, type: ANIME) { id idMal } }`,
+              { search: cleanTitle }
+            );
+            const aniId = al?.Media?.id;
+            if (aniId) {
+              const avEmbeds = await fetchAnivexaAnimeSaltEmbedsByAniEp(aniId, parseInt(epNum, 10) || 1);
+              avEmbeds.forEach((s) => pushSource(s.name, s.url));
+            }
+          } catch {
+            // continue to MegaPlay fallback
+          }
+        }
+        const fallback = await resolveMegaPlayFallbackBySlug(epStr, epNum);
+        fallback.forEach((s) => pushSource(s.name, s.url));
+      }
     }
   } else if (provider === 'megaplay' || !provider) {
     // Parse URL-safe composite ID: s2-{embedId}-ani-{aniId}-mal-{malId}-ep-{epNum} OR {aniId}-mal-{malId}-ep-{epNum}
@@ -1150,6 +1340,12 @@ export async function getStreamData(rawId: string, queryEp?: string | null) {
       const cleanSlug = epStr.replace(/-(?:episode-\d+|\d+x\d+|\d+)$/, '');
       const saltTry = await fetchAnimeSaltStream(`${cleanSlug}-1x${epNum}`);
       saltTry.forEach((s) => pushSource(s.name, s.url));
+    }
+
+    // Bonus: attach Hindi/Tamil/Telugu AnimeSalt embeds from Anivexa-API VPS on the main Watch page!
+    if (aniId) {
+      const avEmbeds = await fetchAnivexaAnimeSaltEmbedsByAniEp(parseInt(aniId, 10), parseInt(epNum, 10) || 1);
+      avEmbeds.forEach((s) => pushSource(s.name, s.url));
     }
   } else {
     // Legacy provider prefix (desidubanime| etc.) -> try AnimeSalt fallback
@@ -1201,7 +1397,7 @@ export async function handleAnimeApiRequest(
         status: 200,
         body: {
           status: 'online',
-          active_providers: ['megaplay.buzz', 'graphql.anilist.co', 'anikotoapi.site', 'animesalt.cx'],
+          active_providers: ['megaplay.buzz', 'graphql.anilist.co', 'anikotoapi.site', 'animesalt.cx (via self-hosted Anivexa-API VPS)'],
           disabled_providers: [{ name: 'desidubanime.me', reason: 'Cloudflare anti-bot challenge (HTTP 403)' }],
         },
       };
@@ -1225,6 +1421,12 @@ export async function handleAnimeApiRequest(
       }
       diag.megaplay_naruto_probe = await probeMegaPlayUrl(`${MEGAPLAY_BASE}/stream/ani/20/1/sub?autoplay=1`);
       diag.megaplay_ds_mal_probe = await probeMegaPlayUrl(`${MEGAPLAY_BASE}/stream/mal/38000/1/sub?autoplay=1`);
+      try {
+        const av = await fetchAnivexaJson('/map/20', 5000);
+        diag.anivexa_vps = av?.mappings?.id === 20 ? { ok: true, url: ANIVEXA_URL, title: av.mappings.title } : { ok: false, url: ANIVEXA_URL };
+      } catch (e: any) {
+        diag.anivexa_vps = { ok: false, url: ANIVEXA_URL, error: e?.message || String(e) };
+      }
       return { status: 200, body: diag };
     }
 
